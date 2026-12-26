@@ -1,0 +1,111 @@
+OneWire bus(4);
+DallasTemperature ds(&bus);
+WiFiClient tcp;
+PubSubClient mq(tcp);
+bool state[4],dirty[4],converting=false;
+uint32_t offAt[4],last[8],started;
+float temp[8];
+char found[8][17];int countFound=0;
+void scanBus(){
+ ds.begin();ds.setWaitForConversion(false);countFound=0;
+ DeviceAddress a;
+ for(int i=0;i<ds.getDeviceCount()&&countFound<8;i++){
+  if(!ds.getAddress(a,i)||a[0]!=0x28)continue;
+  for(int j=0;j<8;j++)sprintf(found[countFound]+2*j,"%02X",a[j]);
+  countFound++;
+ }
+}
+void drive(int i,bool on){
+ auto &r=cfg.relays[i];
+ if(!r.mode)return;
+ digitalWrite(r.pin,on^r.invert);
+ state[i]=on;dirty[i]=true;
+ if(on&&r.mode==2)offAt[i]=millis()+1000*r.pulse;
+}
+void initIO(){
+ for(int i=0;i<4;i++){
+  auto &r=cfg.relays[i];
+  if(r.mode){drive(i,r.mode==1&&r.onBoot&&!trial);pinMode(r.pin,OUTPUT);drive(i,state[i]);}
+ }
+ for(auto &v:temp)v=NAN;
+ scanBus();
+}
+void regulate(){
+ for(int i=0;i<4;i++){
+  auto &r=cfg.relays[i];
+  if(r.mode==2 && state[i] && int32_t(millis()-offAt[i])>=0)drive(i,false);
+  if(r.mode<3)continue;
+  float t=NAN;
+  for(int k=0;k<8;k++)if(!strcmp(r.id,cfg.probes[k].id)&&millis()-last[k]<uint32_t(cfg.probes[k].period*1000+4000))t=temp[k];
+  bool on=state[i];
+  if(isnan(t)||trial)on=false;
+  else if(t<=r.target-r.gap/2)on=r.mode==3;
+  else if(t>=r.target+r.gap/2)on=r.mode==4;
+  if(on!=state[i])drive(i,on);
+ }
+}
+void measure(){
+ bool due=false;
+ for(int i=0;i<8;i++){
+  auto &p=cfg.probes[i];
+  if(!p.id[0]||(last[i]&&millis()-last[i]<uint32_t(p.period*1000)))continue;
+  due=true;
+  if(!converting||millis()-started<800)continue;
+  DeviceAddress a;
+  for(int j=0;j<8;j++){char part[]={p.id[j*2],p.id[j*2+1],0};a[j]=strtoul(part,nullptr,16);}
+  float x=ds.getTempC(a);
+  temp[i]=(x < -55||x>125)?NAN:x+p.offset;last[i]=millis();
+  if(p.topic[0]&&mq.connected())mq.publish(p.topic,isnan(temp[i])?"offline":String(temp[i],2).c_str(),true);
+ }
+ if(converting&&millis()-started>=800)converting=false;
+ else if(!converting&&due){ds.requestTemperatures();started=millis();converting=true;}
+ regulate();
+}
+bool command(int i,bool on){
+ if(i<0||i>3||trial)return false;
+ int m=cfg.relays[i].mode;if(m!=1&&m!=2)return false;
+ drive(i,on);return true;
+}
+void receive(char *topic,uint8_t *b,unsigned n){
+ String value;for(unsigned i=0;i<n;i++)value+=char(b[i]);
+ if(value!="ON"&&value!="OFF"&&value!="1"&&value!="0")return;
+ for(int i=0;i<4;i++)if(cfg.relays[i].topic[0]&&String(cfg.relays[i].topic)+"/set"==topic)command(i,value=="ON"||value=="1");
+}
+void broker(){
+ static uint32_t next=0;
+ if(!cfg.host[0]||!WiFi.isConnected()||trial)return;
+ if(!mq.connected()){
+  if(int32_t(millis()-next)<0)return;
+  next=millis()+30000;
+  String id="esp-"+String(ESP.getChipId(),HEX);
+  if(!mq.connect(id.c_str(),cfg.user[0]?cfg.user:nullptr,cfg.password))return;
+  for(int i=0;i<4;i++){
+   auto &r=cfg.relays[i];
+   if(r.mode&&r.topic[0]){
+    if(r.mode<=2)mq.subscribe((String(r.topic)+"/set").c_str());
+    dirty[i]=true;
+   }
+  }
+ }
+ mq.loop();
+ for(int i=0;i<4;i++)if(dirty[i]&&cfg.relays[i].topic[0]&&mq.publish((String(cfg.relays[i].topic)+"/state").c_str(),state[i]?"ON":"OFF",true))dirty[i]=false;
+}
+bool ap=false;
+void network(){
+ static int index=0;
+ static uint32_t next=0,lost=0;
+ if(WiFi.isConnected()){
+  lost=millis();index=0;
+  if(ap){WiFi.softAPdisconnect(true);ap=false;}
+  return;
+ }
+ if(!ap&&millis()-lost>=60000){
+  WiFi.mode(WIFI_AP_STA);ap=WiFi.softAP("ESP-Setup",cfg.ap);
+ }
+ if(int32_t(millis()-next)<0)return;
+ next=millis()+15000;
+ for(int i=0;i<10;i++){
+  auto &w=cfg.nets[index];index=(index+1)%10;
+  if(w.ssid[0]){WiFi.begin(w.ssid,w.pass);return;}
+ }
+}

@@ -12,9 +12,10 @@ header='static const char KEY[] PROGMEM = R"KEY('+k.public_key().public_bytes(s.
 h=Path('src/key.h')
 if not h.exists():h.write_text(header)
 if h.read_text()!=header:raise ValueError('Key mismatch')
-b=Path('.pio/build/esp/firmware.bin')
+b=Path('.pio/build/esp/controller.bin')
 if b.exists():
  v=struct.pack('<I',int(Path('src/version.h').read_text().split()[-1]))
  data=b.read_bytes()
  if len(data)>1044464:raise ValueError('Too large')
  Path('update.bin').write_bytes(v+k.sign(v+data,padding.PKCS1v15(),hashes.SHA256())+data)
+

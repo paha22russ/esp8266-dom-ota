@@ -1,0 +1,48 @@
+ESP8266WebServer web(80);
+uint32_t nextCheck=15000;
+String journal[6];int ji=0;
+void logEvent(String s){journal[ji++%6]=String(millis()/1000)+" c · "+s;}
+void reply(int code,String msg){web.send(code,"text/plain; charset=utf-8",msg);}
+void api(){
+ if(!web.authenticate("admin",cfg.admin)){web.requestAuthentication(DIGEST_AUTH,"ESP");return;}
+ web.sendHeader("Cache-Control","no-store");
+ String u=web.uri();
+ if(web.method()==HTTP_GET&&u=="/"){web.send_P(200,"text/html; charset=utf-8",PAGE);return;}
+ if(web.header("X-ESP")!="1"){reply(403,"Forbidden");return;}
+ if(web.method()==HTTP_POST){
+  if(u=="/switch"){bool ok=command(web.arg("i").toInt(),web.arg("on")=="1");reply(ok?200:409,ok?"OK":"Ручное управление недоступно");return;}
+  if(u=="/scan"){scanBus();reply(200,"OK");return;}
+  if(u=="/check"&&!trial){nextCheck=millis();reply(200,"OK");return;}
+  if(u=="/rollback"&&rec.magic==TAG&&rec.done){reply(200,"OK");delay(300);rollback();return;}
+  if(u=="/save"&&!trial){
+   DynamicJsonDocument j(11500);std::unique_ptr<Config> c(new Config(cfg));
+   if(deserializeJson(j,web.arg("plain"))||!decode(*c,j.as<JsonObject>())){reply(400,"Проверьте поля и GPIO");return;}
+   if(!save(*c)){reply(500,"Ошибка записи");return;}
+   reply(200,"OK");delay(400);restartNow();
+  }
+  reply(409,"Дождитесь подтверждения версии");return;
+ }
+ bool config=u=="/config";
+ DynamicJsonDocument doc(config?11500:3200);
+ if(config){
+  doc["host"]=cfg.host;doc["user"]=cfg.user;doc["port"]=cfg.port;doc["password"]="";
+  JsonArray a=doc.createNestedArray("nets");
+  for(auto &w:cfg.nets){auto o=a.createNestedObject();o["ssid"]=w.ssid;o["pass"]="";o["saved"]=bool(w.pass[0]);}
+  a=doc.createNestedArray("probes");
+  for(auto &p:cfg.probes){auto o=a.createNestedObject();o["id"]=p.id;o["name"]=p.name;o["topic"]=p.topic;o["period"]=p.period;o["offset"]=p.offset;}
+  a=doc.createNestedArray("relays");
+  for(auto &r:cfg.relays){auto o=a.createNestedObject();o["id"]=r.id;o["name"]=r.name;o["topic"]=r.topic;o["mode"]=r.mode;o["pin"]=r.pin;o["invert"]=r.invert;o["onBoot"]=r.onBoot;o["target"]=r.target;o["gap"]=r.gap;o["pulse"]=r.pulse;}
+ }else{
+  doc["v"]=VERSION;doc["trial"]=trial;doc["remote"]=remote;doc["message"]=otaMsg;
+  if(rec.magic==TAG){if(rec.done)doc["backup"]=rec.oldVersion;else doc["blocked"]=rec.newVersion;}
+  doc["ip"]=ap?WiFi.softAPIP().toString():WiFi.localIP().toString();doc["ssid"]=ap?"ESP-Setup":WiFi.SSID();
+  doc["rssi"]=WiFi.RSSI();doc["mqtt"]=mq.connected();doc["heap"]=ESP.getFreeHeap();doc["up"]=millis()/1000;
+  doc["reset"]=ESP.getResetReason();
+  auto a=doc.createNestedArray("found");for(int i=0;i<countFound;i++)a.add(found[i]);
+  a=doc.createNestedArray("state");for(bool b:state)a.add(b);
+  a=doc.createNestedArray("temp");for(float v:temp)a.add(v);
+  a=doc.createNestedArray("log");for(int i=0;i<6;i++)a.add(journal[(ji+i)%6]);
+ }
+ if(doc.overflowed()){reply(500,"RAM");return;}
+ String out;serializeJson(doc,out);web.send(200,"application/json",out);
+}

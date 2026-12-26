@@ -60,8 +60,8 @@ void api(){
   String out;serializeJson(list,out);web.send(200,"application/json",out);return;
  }
  bool config=u=="/config";
- if(config&&ESP.getMaxFreeBlockSize()<16000)pauseTLS();
- DynamicJsonDocument doc(config?11500:3200);
+
+ DynamicJsonDocument doc(config?5120:3200);
  if(config){
   doc["host"]=cfg.host;doc["user"]=cfg.user;doc["port"]=cfg.port;doc["password"]="";
   JsonArray a=doc.createNestedArray("nets");
@@ -77,12 +77,17 @@ void api(){
   doc["rssi"]=WiFi.RSSI();doc["mqtt"]=mq.connected();doc["heap"]=ESP.getFreeHeap();doc["up"]=millis()/1000;
   doc["reset"]=ESP.getResetReason();
   doc["weak"]=strlen(cfg.admin)<10;
-  doc["mqStatus"]=mqStatus;doc["tls"]=useTLS();
+  int32_t left=mqNext?int32_t(mqNext-millis()):0;
+  bool online=mq.connected();
+  doc["mqRetry"]=left>0?(left+999)/1000:0;
+  doc["mqConnections"]=mqConnects;
+  doc["mqSeconds"]=online?(millis()-mqSince)/1000:0;
+  doc["mqStatus"]=!cfg.host[0]?"Не настроен":trial?"Проверка версии":!WiFi.isConnected()?"Нет Wi-Fi":online?mqStatus.c_str():mqFailures?mqStatus.c_str():time(nullptr)<1735689600&&useTLS()?"Синхронизация часов":"Подключение…";doc["tls"]=useTLS();
   auto a=doc.createNestedArray("found");for(int i=0;i<countFound;i++)a.add(found[i]);
   a=doc.createNestedArray("state");for(bool b:state)a.add(b);
   a=doc.createNestedArray("temp");for(float v:temp)a.add(v);
   a=doc.createNestedArray("log");for(int i=0;i<6;i++)a.add(journal[(ji+i)%6]);
  }
  if(doc.overflowed()){reply(500,"RAM");return;}
- String out;serializeJson(doc,out);web.send(200,"application/json",out);
+ String out;out.reserve(measureJson(doc)+1);serializeJson(doc,out);web.send(200,"application/json",out);
 }

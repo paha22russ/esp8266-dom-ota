@@ -75,6 +75,27 @@ const char* fetchImage(){
  if(!verifier.verify(&h,sig,256))return "Неверная подпись";
  return nullptr;
 }
+// Read only the small version header while MQTT owns a TLS socket.
+// This hint can never authorize an installation: fetchImage verifies RSA.
+bool needsImage(){
+ if(ESP.getFreeHeap()<14500||ESP.getMaxFreeBlockSize()<6500){
+  otaMsg="Проверка отложена: память";return false;
+ }
+ BearSSL::WiFiClientSecure probe;
+ probe.setInsecure();probe.setBufferSizes(4096,512);probe.setTimeout(5000);
+ HTTPClient h;h.useHTTP10(true);h.setTimeout(5000);
+ h.begin(probe,"https://raw.githubusercontent.com/paha22russ/esp8266-dom-ota/main/src/version.h");
+ int code=h.GET();
+ if(code!=200||h.getSize()<16||h.getSize()>80){otaMsg="Проверка версии: HTTP "+String(code);return false;}
+ String line=h.getString();line.trim();
+ if(!line.startsWith("#define VERSION ")){otaMsg="Нет номера версии";return false;}
+ long num=line.substring(16).toInt();
+ if(num<=0){otaMsg="Ошибка номера версии";return false;}
+ remote=num;
+ if(remote<=VERSION){otaMsg="Актуальная версия";return false;}
+ if(rec.magic==TAG&&!rec.done&&remote<=rec.newVersion){otaMsg="Отклонена после отката";return false;}
+ return true;
+}
 void updateOTA(){
  const char* msg=fetchImage();
  if(msg){otaMsg=msg;Serial.println(msg);return;}

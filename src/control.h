@@ -6,7 +6,15 @@ std::unique_ptr<BearSSL::WiFiClientSecure> encrypted;
 std::unique_ptr<BearSSL::X509List> roots;
 bool useTLS(){return cfg.port==5375||cfg.port==8883;}
 String mqStatus;
-uint32_t mqNext;
+uint32_t mqNext,mqSince,mqConnects,mqFailures;
+void logEvent(String);
+void retryMQ(String why){
+ mqFailures++;
+ unsigned wait=mqFailures<3?5:mqFailures<6?10:30;
+ mqNext=millis()+wait*1000;
+ mqStatus=why;
+ logEvent(why);
+}
 
 PubSubClient mq(tcp);
 bool state[4],dirty[4],converting=false;
@@ -86,7 +94,7 @@ void pauseTLS(){
 void broker(){
  if(!cfg.host[0]||!WiFi.isConnected()||trial)return;
  if(!mq.connected()){
-  if(int32_t(millis()-mqNext)<0)return;
+  if(mqNext&&int32_t(millis()-mqNext)<0)return;
   if(useTLS()){
    if(time(nullptr)<1735689600){mqStatus="Ожидание времени NTP";return;}
    if(!encrypted){
@@ -97,13 +105,20 @@ void broker(){
     mq.setClient(*encrypted);
    }
   }
-  mqNext=millis()+30000;
+  IPAddress ip;
+  if(!WiFi.hostByName(cfg.host,ip,3000)){retryMQ("MQTT: ошибка DNS");return;}
   String id="esp-"+String(ESP.getChipId(),HEX);
   if(!mq.connect(id.c_str(),cfg.user[0]?cfg.user:nullptr,cfg.password)){
-   mqStatus="MQTT "+String(mq.state());
-   if(encrypted){mqStatus+=" TLS "+String(encrypted->getLastSSLError());encrypted->stop();}
+   int err=mq.state(),ssl=encrypted?encrypted->getLastSSLError():0;
+   if(encrypted)encrypted->stop();
+   if(ssl)retryMQ("MQTT: ошибка TLS "+String(ssl));
+   else if(err==4||err==5)retryMQ("MQTT: отказ в доступе");
+   else if(err==-2)retryMQ("MQTT: сервер недоступен");
+   else retryMQ("MQTT: код "+String(err));
    return;
   }
+  mqFailures=0;mqNext=0;mqSince=millis();mqConnects++;
+  logEvent("MQTT подключён");
   mqStatus=useTLS()?"Подключено · TLS":"Подключено · TCP";
   for(int i=0;i<4;i++){
    auto &r=cfg.relays[i];

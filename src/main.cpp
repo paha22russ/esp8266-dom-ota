@@ -16,8 +16,8 @@ void setup(){
  trial=rec.magic==TAG&&rec.done&&rec.confirmed;
  WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);
  loadSettings();initIO();network();
- if(useTLS())configTime(0,0,"pool.ntp.org","time.cloudflare.com","time.google.com");
- mq.setServer(cfg.host,cfg.port);mq.setCallback(receive);mq.setSocketTimeout(2);
+
+ mq.setServer(cfg.host,cfg.port);mq.setCallback(receive);mq.setSocketTimeout(5);mq.setKeepAlive(60);
  web.collectHeaders("X-ESP");
  web.onNotFound(api);web.begin();logEvent(ESP.getResetReason());
 }
@@ -25,7 +25,9 @@ void loop(){
  network();
  static bool connected=false;
  if(connected!=WiFi.isConnected()){
-  connected=WiFi.isConnected();logEvent(connected?"Wi-Fi подключён":"Потеря Wi-Fi");
+  connected=WiFi.isConnected();
+  if(connected&&useTLS()&&time(nullptr)<1735689600)configTime(0,0,"pool.ntp.org","time.cloudflare.com","time.google.com");
+  logEvent(connected?"Wi-Fi подключён":"Потеря Wi-Fi");
  }
  if(trial){
   guard();
@@ -43,7 +45,10 @@ void loop(){
  if(Serial.available()&&Serial.readStringUntil('\n')=="ACCESS")Serial.printf("ACCESS %s %s\n",cfg.admin,cfg.ap);
  if(WiFi.isConnected()&&!trial&&int32_t(millis()-nextCheck)>=0){
   bool pulse=false;for(int i=0;i<4;i++)if(state[i]&&cfg.relays[i].mode==2)pulse=true;
-  if(!pulse){pauseTLS();updateOTA();logEvent(otaMsg);nextCheck=millis()+120000;}
+  if(!pulse){
+   if(!mq.connected()||!useTLS()||needsImage()){pauseTLS();updateOTA();}
+   logEvent(otaMsg);nextCheck=millis()+120000;
+  }
  }
  delay(2);
 }

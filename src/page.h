@@ -34,9 +34,10 @@ function render(){
 function live(){
  if(document.activeElement?.type==='file')return
  $('#weak').textContent=s.weak?'Короткий пароль панели. Не открывайте доступ из интернета.':''
- $('#mqttinfo').textContent=(s.tls?'TLS · ':'TCP · ')+(s.mqtt?'На связи':s.mqStatus||'Нет подключения')
+ let info=s.mqtt?'На связи · '+(s.tls?'TLS':'TCP')+' · '+s.mqSeconds+' с':(s.mqStatus||'Нет подключения')+(s.mqRetry?' · повтор через '+s.mqRetry+' с':'')
+ $('#mqttinfo').textContent=info+' · подключений с запуска: '+s.mqConnections
  $('#link').textContent=s.ssid+' · '+s.ip+' · v'+s.v
- $('#p0').innerHTML='<div class="cards">'+card('Wi-Fi',esc(s.ssid)+' · '+s.rssi+' дБм')+card('MQTT',s.mqtt?'На связи':'Нет подключения')+'</div><h2>Температура</h2><div class="cards">'+(c.probes.map((p,i)=>p.id?card(p.name||p.id,'<strong>'+(s.temp[i]??'—')+' °C</strong>'):'').join('')||'<p>Привяжите адреса во вкладке «Датчики».</p>')+'</div><h2>Реле</h2><div class="cards">'+c.relays.map((r,i)=>card(r.name||'Реле '+(i+1),!r.mode?'Отключено':(s.state[i]?'Включено':'Выключено')+(r.mode<=2?'<button onclick="act(\'switch?i='+i+'&on='+Number(!s.state[i])+'\')">'+(s.state[i]?'Выключить':'Включить')+'</button>':' · Авто'))).join('')+'</div>'
+ $('#p0').innerHTML='<div class="cards">'+card('Wi-Fi',esc(s.ssid)+' · '+s.rssi+' дБм')+card('MQTT',esc(info))+'</div><h2>Температура</h2><div class="cards">'+(c.probes.map((p,i)=>p.id?card(p.name||p.id,'<strong>'+(s.temp[i]??'—')+' °C</strong>'):'').join('')||'<p>Привяжите адреса во вкладке «Датчики».</p>')+'</div><h2>Реле</h2><div class="cards">'+c.relays.map((r,i)=>card(r.name||'Реле '+(i+1),!r.mode?'Отключено':(s.state[i]?'Включено':'Выключено')+(r.mode<=2?'<button onclick="act(\'switch?i='+i+'&on='+Number(!s.state[i])+'\')">'+(s.state[i]?'Выключить':'Включить')+'</button>':' · Авто'))).join('')+'</div>'
  $('#p5').innerHTML=card('Версия '+s.v,(s.trial?'Проверка Wi-Fi':esc(s.message))+' · GitHub '+(s.remote||'—'))+'<button onclick="act(\'check\')">Проверить</button> '+(s.backup?'<button onclick="if(confirm(\'Вернуть прежнюю версию?\'))act(\'rollback\')">Откат на v'+s.backup+'</button>':'')+(s.blocked?'<p>Заблокирована v'+s.blocked+'</p>':'')
  $('#p6').innerHTML=card('Система','Работает '+s.up+' с · свободно '+s.heap+' Б · '+esc(s.reset))+card('Журнал',s.log.map(esc).join('<br>'))+'<button onclick="backup()">Скачать настройки</button> <label>Восстановить JSON<input type="file" onchange="restore(this)"></label><p>Пароли в копию не входят.</p><button id="restart">Перезагрузить плату</button>'
 }
@@ -45,7 +46,7 @@ function backup(){let a=document.createElement('a'),b=structuredCloneSafe();a.hr
 function structuredCloneSafe(){let b=JSON.parse(JSON.stringify(c));b.password='';b.nets.forEach(w=>w.pass='');return b}
 async function restore(el){c=JSON.parse(await el.files[0].text());dirty=true;tab=3;render()}
 async function poll(){s=await api('status');live();$('#note').textContent=''}
-async function act(url){await api(url,{});await poll()}
+async function act(url){if(dirty&&url.startsWith('switch'))return alert('Сначала сохраните настройки');await api(url,{});await poll()}
 async function scan(){await act('scan');render()}
 async function security(){
  let web=$('#webkey').value,ap=$('#apkey').value
@@ -93,6 +94,6 @@ async function findnetsNow(){
 }
 async function save(){if(!confirm('Сохранить все разделы и перезапустить устройство?'))return;await api('save',c);dirty=false;$('#note').textContent='Перезапуск…';setTimeout(()=>location.reload(),8500)}
 window.onunhandledrejection=e=>$('#note').textContent=e.reason.message
-async function start(){c=await api('config');s=await api('status');render();setInterval(()=>{if(!dirty&&!document.hidden)poll().catch(()=>$('#note').textContent='Ожидаем связь…')},6000)}
+async function start(){c=await api('config');s=await api('status');render();setInterval(()=>{if(!document.hidden)poll().catch(()=>$('#note').textContent='Ожидаем связь…')},6000)}
 start()
 </script></html>)HTML";

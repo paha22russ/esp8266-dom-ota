@@ -16,6 +16,7 @@ void setup(){
  trial=rec.magic==TAG&&rec.done&&rec.confirmed;
  WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(false);
  loadSettings();initIO();network();
+ if(useTLS())configTime(0,0,"pool.ntp.org","time.cloudflare.com","time.google.com");
  mq.setServer(cfg.host,cfg.port);mq.setCallback(receive);mq.setSocketTimeout(2);
  web.collectHeaders("X-ESP");
  web.onNotFound(api);web.begin();logEvent(ESP.getResetReason());
@@ -42,7 +43,7 @@ void loop(){
  if(Serial.available()&&Serial.readStringUntil('\n')=="ACCESS")Serial.printf("ACCESS %s %s\n",cfg.admin,cfg.ap);
  if(WiFi.isConnected()&&!trial&&int32_t(millis()-nextCheck)>=0){
   bool pulse=false;for(int i=0;i<4;i++)if(state[i]&&cfg.relays[i].mode==2)pulse=true;
-  if(!pulse){updateOTA();logEvent(otaMsg);nextCheck=millis()+120000;}
+  if(!pulse){pauseTLS();updateOTA();logEvent(otaMsg);nextCheck=millis()+120000;}
  }
  delay(2);
 }

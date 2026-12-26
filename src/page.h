@@ -10,7 +10,7 @@ async function api(url,data){
  if(!r.ok)throw Error(await r.text()||r.status)
  return data?await r.text():r.json()
 }
-const titles=['Главная','Датчики','Реле','Wi-Fi','MQTT','Обновления','Система']
+const titles=['Главная','Датчики','Реле','Wi-Fi','MQTT','Обновления','Система','Безопасность']
 function show(i){tab=i;document.querySelectorAll('section').forEach((e,n)=>e.hidden=n!=i);document.querySelectorAll('nav button').forEach((e,n)=>e.className=i==n?'active':'');$('footer').hidden=i<1||i>4}
 function input(k,title,t='text',opts){
  let x=k.split('.').reduce((a,b)=>a?.[b],c)
@@ -26,12 +26,15 @@ function render(){
  let k='probes.'+i+'.';return card('Датчик '+(i+1),input(k+'id','Адрес','',ids)+input(k+'name','Название')+input(k+'period','Опрос, с · 2–3600','number')+input(k+'offset','Поправка, °C','number')+input(k+'topic','Топик MQTT'))}).join('')
  $('#p2').innerHTML='<p>Гистерезис делится поровну выше и ниже уставки. При ошибке датчика реле выключится.</p>'+c.relays.map((r,i)=>{
  let k='relays.'+i+'.';return card('Канал '+(i+1),input(k+'name','Название')+input(k+'mode','Режим','',['Отключено','Ручной','Импульс','Нагрев','Охлаждение'].map((l,v)=>[v,l]))+input(k+'pin','Выход','',[[5,'D1 · GPIO5'],[14,'D5 · GPIO14'],[12,'D6 · GPIO12'],[13,'D7 · GPIO13']])+input(k+'id','Датчик','',ids)+input(k+'target','Уставка, °C','number')+input(k+'gap','Гистерезис, °C','number')+input(k+'pulse','Импульс, с','number')+input(k+'topic','Базовый топик MQTT')+input(k+'invert','Активный низкий уровень ','checkbox')+input(k+'onBoot','Включать при старте (ручной) ','checkbox'))}).join('')
- $('#p3').innerHTML='<p>Приоритет сверху вниз. Пустое поле сохраняет пароль только для прежнего SSID в той же строке. Для открытой сети отметьте сброс. Через минуту без связи появится ESP-Setup.</p>'+c.nets.map((w,i)=>{let k='nets.'+i+'.';return card('Сеть '+(i+1),input(k+'ssid','SSID')+input(k+'pass',w.saved?'Пароль сохранён':'Пароль','password')+input(k+'clear','Сбросить пароль ','checkbox'))}).join('')
- $('#p4').innerHTML=card('MQTT · TCP',input('host','Брокер (пусто — отключён)')+input('port','Порт','number')+input('user','Логин')+input('password','Пароль (повторите при смене брокера)','password')+input('clear','Сбросить пароль ','checkbox'))+'<p>Для реле добавьте к базовому топику /set для команд ON или OFF и /state для состояния. Не используйте retained для команд. Соединение без TLS, используйте доверенную сеть.</p>'
+ $('#p3').innerHTML='<article><div class="row"><button id="findnets" class="go" onclick="findnetsNow()">Найти сети Wi-Fi</button><small>2,4 ГГц</small></div><div id="nearby"></div></article><p>Приоритет сверху вниз. Пустое поле сохраняет пароль только для прежнего SSID в той же строке. Для открытой сети отметьте сброс. Через минуту без связи появится ESP-Setup.</p>'+c.nets.map((w,i)=>{let k='nets.'+i+'.';return card('Сеть '+(i+1),input(k+'ssid','SSID')+input(k+'pass',w.saved?'Пароль сохранён':'Пароль','password')+input(k+'clear','Сбросить пароль ','checkbox'))}).join('')
+ $('#p7').innerHTML='<article><h3>Доступ к панели</h3><p>Логин admin · HTTP Digest. После пяти неверных попыток вход приостанавливается на 30 секунд.</p><p id="weak"></p><div class="grid"><label>Новый пароль веба · 5–24 знака<input id="webkey" type="password" maxlength="24" autocomplete="new-password"></label><label>Повторите пароль<input id="repeat" type="password" maxlength="24" autocomplete="new-password"></label></div><h3>Точка доступа ESP-Setup</h3><label>Новый пароль Wi-Fi · 8–16 знаков<input id="apkey" type="password" maxlength="16" autocomplete="new-password"></label><p>Используйте латиницу, цифры и знаки без пробелов. Оставьте поле пустым, чтобы сохранить прежний пароль. Панель работает по HTTP в локальной сети.</p><button class="go" onclick="security()">Сменить пароли и перезапустить</button></article>'
+ $('#p4').innerHTML='<p id="mqttinfo"></p>'+card('Подключение MQTT',input('host','Брокер (пусто — отключён)')+input('port','Порт','number')+input('user','Логин')+input('password','Пароль (повторите при смене брокера)','password')+input('clear','Сбросить пароль ','checkbox'))+'<p>Для реле добавьте к базовому топику /set для команд ON или OFF и /state для состояния. Не используйте retained для команд. Для WQTT используйте порт 5375. На портах 5375 и 8883 включён TLS с проверкой цепочки ISRG Root X1. Остальные порты работают без шифрования.</p>'
  show(tab);live()
 }
 function live(){
  if(document.activeElement?.type==='file')return
+ $('#weak').textContent=s.weak?'Короткий пароль панели. Не открывайте доступ из интернета.':''
+ $('#mqttinfo').textContent=(s.tls?'TLS · ':'TCP · ')+(s.mqtt?'На связи':s.mqStatus||'Нет подключения')
  $('#link').textContent=s.ssid+' · '+s.ip+' · v'+s.v
  $('#p0').innerHTML='<div class="cards">'+card('Wi-Fi',esc(s.ssid)+' · '+s.rssi+' дБм')+card('MQTT',s.mqtt?'На связи':'Нет подключения')+'</div><h2>Температура</h2><div class="cards">'+(c.probes.map((p,i)=>p.id?card(p.name||p.id,'<strong>'+(s.temp[i]??'—')+' °C</strong>'):'').join('')||'<p>Привяжите адреса во вкладке «Датчики».</p>')+'</div><h2>Реле</h2><div class="cards">'+c.relays.map((r,i)=>card(r.name||'Реле '+(i+1),!r.mode?'Отключено':(s.state[i]?'Включено':'Выключено')+(r.mode<=2?'<button onclick="act(\'switch?i='+i+'&on='+Number(!s.state[i])+'\')">'+(s.state[i]?'Выключить':'Включить')+'</button>':' · Авто'))).join('')+'</div>'
  $('#p5').innerHTML=card('Версия '+s.v,(s.trial?'Проверка Wi-Fi':esc(s.message))+' · GitHub '+(s.remote||'—'))+'<button onclick="act(\'check\')">Проверить</button> '+(s.backup?'<button onclick="if(confirm(\'Вернуть прежнюю версию?\'))act(\'rollback\')">Откат на v'+s.backup+'</button>':'')+(s.blocked?'<p>Заблокирована v'+s.blocked+'</p>':'')
@@ -44,6 +47,50 @@ async function restore(el){c=JSON.parse(await el.files[0].text());dirty=true;tab
 async function poll(){s=await api('status');live();$('#note').textContent=''}
 async function act(url){await api(url,{});await poll()}
 async function scan(){await act('scan');render()}
+async function security(){
+ let web=$('#webkey').value,ap=$('#apkey').value
+ if(web!=$('#repeat').value)return alert('Пароли не совпадают')
+ if(!web&&!ap)return alert('Укажите новый пароль')
+ if(!confirm('Сохранить пароли и перезапустить плату?'))return
+ await api('security',{web,ap});$('#note').textContent='Войдите заново после перезапуска';setTimeout(()=>location.reload(),8500)
+}
+async function findnetsNow(){
+ let box=$('#nearby'),btn=$('#findnets')
+ btn.disabled=true;box.textContent='Идёт поиск…'
+ try{
+  await api('wifi-scan',{})
+  for(let i=0;i<24;i++){
+   await new Promise(r=>setTimeout(r,700))
+   let result=await api('wifi-results')
+   if(result.count==-1)continue
+   if(result.count<0)break
+   box.textContent=''
+   let seen=new Set()
+   for(let n of result.nets.sort((a,b)=>b.rssi-a.rssi)){
+    if(seen.has(n.ssid))continue
+    seen.add(n.ssid)
+    let button=document.createElement('button')
+    button.style.cssText='display:block;width:100%;margin-top:8px;text-align:left;overflow-wrap:anywhere'
+    button.textContent=n.ssid+' · '+n.rssi+' дБм · канал '+n.ch+(n.open?' · открытая':' · защищена')+(c.nets.some(w=>w.ssid==n.ssid)?' · сохранена':'')
+    button.onclick=()=>{
+     let k=c.nets.findIndex(w=>w.ssid===n.ssid)
+     if(k<0){
+      k=c.nets.findIndex(w=>!w.ssid)
+      if(k<0)return alert('Освободите строку в списке сетей')
+      Object.assign(c.nets[k],{ssid:n.ssid,pass:'',saved:false,clear:n.open})
+      dirty=true;render()
+     }
+     let target=document.querySelector('[data-k="nets.'+k+'.pass"]')
+     target.scrollIntoView({block:'center'});target.focus({preventScroll:true})
+    }
+    box.append(button)
+   }
+   if(!seen.size)box.textContent='Сети не найдены'
+   return
+  }
+  box.textContent='Попробуйте ещё раз'
+ }finally{btn.disabled=false}
+}
 async function save(){if(!confirm('Сохранить все разделы и перезапустить устройство?'))return;await api('save',c);dirty=false;$('#note').textContent='Перезапуск…';setTimeout(()=>location.reload(),8500)}
 window.onunhandledrejection=e=>$('#note').textContent=e.reason.message
 async function start(){c=await api('config');s=await api('status');render();setInterval(()=>{if(!dirty&&!document.hidden)poll().catch(()=>$('#note').textContent='Ожидаем связь…')},6000)}

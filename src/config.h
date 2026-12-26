@@ -92,6 +92,7 @@ bool decode(Config &c,JsonObject j){
  }
  c.port=j["port"];
  if(i!=4||!field(c.host,j["host"])||!field(c.user,j["user"])||c.port<1||c.port>65535)return false;
+ if(String(c.host).endsWith(".wqtt.ru")&&c.port!=5375)return false;
  if(strcmp(c.host,cfg.host)||c.port!=cfg.port)c.password[0]=0;
  if(j["password"].as<String>().length()||j["clear"]==true)if(!field(c.password,j["password"]))return false;
  return true;

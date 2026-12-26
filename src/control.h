@@ -1,6 +1,13 @@
 OneWire bus(4);
 DallasTemperature ds(&bus);
+#include "ca.h"
 WiFiClient tcp;
+std::unique_ptr<BearSSL::WiFiClientSecure> encrypted;
+std::unique_ptr<BearSSL::X509List> roots;
+bool useTLS(){return cfg.port==5375||cfg.port==8883;}
+String mqStatus;
+uint32_t mqNext;
+
 PubSubClient mq(tcp);
 bool state[4],dirty[4],converting=false;
 uint32_t offAt[4],last[8],started;
@@ -71,14 +78,33 @@ void receive(char *topic,uint8_t *b,unsigned n){
  if(value!="ON"&&value!="OFF"&&value!="1"&&value!="0")return;
  for(int i=0;i<4;i++)if(cfg.relays[i].topic[0]&&String(cfg.relays[i].topic)+"/set"==topic)command(i,value=="ON"||value=="1");
 }
+void pauseTLS(){
+ if(!encrypted)return;
+ mq.disconnect();encrypted->stop();mq.setClient(tcp);
+ encrypted.reset();roots.reset();mqNext=millis()+2000;
+}
 void broker(){
- static uint32_t next=0;
  if(!cfg.host[0]||!WiFi.isConnected()||trial)return;
  if(!mq.connected()){
-  if(int32_t(millis()-next)<0)return;
-  next=millis()+30000;
+  if(int32_t(millis()-mqNext)<0)return;
+  if(useTLS()){
+   if(time(nullptr)<1735689600){mqStatus="Ожидание времени NTP";return;}
+   if(!encrypted){
+    roots.reset(new BearSSL::X509List(ROOT));
+    encrypted.reset(new BearSSL::WiFiClientSecure);
+    encrypted->setTrustAnchors(roots.get());
+    encrypted->setBufferSizes(6144,512);
+    mq.setClient(*encrypted);
+   }
+  }
+  mqNext=millis()+30000;
   String id="esp-"+String(ESP.getChipId(),HEX);
-  if(!mq.connect(id.c_str(),cfg.user[0]?cfg.user:nullptr,cfg.password))return;
+  if(!mq.connect(id.c_str(),cfg.user[0]?cfg.user:nullptr,cfg.password)){
+   mqStatus="MQTT "+String(mq.state());
+   if(encrypted){mqStatus+=" TLS "+String(encrypted->getLastSSLError());encrypted->stop();}
+   return;
+  }
+  mqStatus=useTLS()?"Подключено · TLS":"Подключено · TCP";
   for(int i=0;i<4;i++){
    auto &r=cfg.relays[i];
    if(r.mode&&r.topic[0]){
@@ -109,3 +135,4 @@ void network(){
   if(w.ssid[0]){WiFi.begin(w.ssid,w.pass);return;}
  }
 }
+

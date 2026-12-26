@@ -10,13 +10,14 @@ void api(){
  if(web.method()==HTTP_GET&&u=="/"){web.send_P(200,"text/html; charset=utf-8",PAGE);return;}
  if(web.header("X-ESP")!="1"){reply(403,"Forbidden");return;}
  if(web.method()==HTTP_POST){
-  if(u=="/switch"){bool ok=command(web.arg("i").toInt(),web.arg("on")=="1");reply(ok?200:409,ok?"OK":"Ручное управление недоступно");return;}
+  if(u=="/switch"&&web.hasArg("on")&&web.hasArg("i")){bool ok=command(web.arg("i").toInt(),web.arg("on")=="1");reply(ok?200:409,ok?"OK":"Ручное управление недоступно");return;}
+  if(u=="/restart"&&!trial){reply(200,"OK");delay(300);restartNow();}
   if(u=="/scan"){scanBus();reply(200,"OK");return;}
   if(u=="/check"&&!trial){nextCheck=millis();reply(200,"OK");return;}
   if(u=="/rollback"&&rec.magic==TAG&&rec.done){reply(200,"OK");delay(300);rollback();return;}
   if(u=="/save"&&!trial){
    DynamicJsonDocument j(11500);std::unique_ptr<Config> c(new Config(cfg));
-   if(deserializeJson(j,web.arg("plain"))||!decode(*c,j.as<JsonObject>())){reply(400,"Проверьте поля и GPIO");return;}
+   if(deserializeJson(j,web.arg("plain"))||!decode(*c,j.as<JsonObject>())){reply(400,"Проверьте значения, привязку датчика, уникальность адресов, GPIO и топиков реле");return;}
    if(!save(*c)){reply(500,"Ошибка записи");return;}
    reply(200,"OK");delay(400);restartNow();
   }

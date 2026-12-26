@@ -35,7 +35,8 @@ void loadSettings(){
  secret(cfg.admin,24);secret(cfg.ap,16);
  WiFi.SSID().toCharArray(cfg.nets[0].ssid,33);
  WiFi.psk().toCharArray(cfg.nets[0].pass,65);
- if(!cfg.nets[0].ssid[0])strcpy(cfg.nets[0].ssid,"Dom124");cfg.port=1883;
+ if(!cfg.nets[0].ssid[0])strcpy(cfg.nets[0].ssid,"Dom124");
+ cfg.port=1883;
  for(int i=0;i<4;i++){
   auto &r=cfg.relays[i];r.pin=(int[]){5,14,12,13}[i];r.invert=true;r.target=22;r.gap=1;r.pulse=2;
   snprintf(r.name,sizeof(r.name),"Реле %d",i+1);
@@ -55,6 +56,7 @@ bool decode(Config &c,JsonObject j){
  for(JsonObject a:j["nets"].as<JsonArray>()){
   auto &w=c.nets[i++];
   if(!field(w.ssid,a["ssid"]))return false;
+  if(strcmp(w.ssid,cfg.nets[i-1].ssid))w.pass[0]=0;
   if(a["pass"].as<String>().length()||a["clear"]==true||!w.ssid[0]){
    if(!field(w.pass,a["pass"]))return false;
   }
@@ -69,6 +71,8 @@ bool decode(Config &c,JsonObject j){
   if(p.period<2||p.period>3600||fabs(p.offset)>20||(p.id[0]&&(strlen(p.id)!=16||strspn(p.id,"0123456789ABCDEF")!=16)))return false;
  }
  if(i!=8)return false;
+ for(int k=0;k<8;k++)for(int l=0;l<k;l++)
+  if(c.probes[k].id[0]&&!strcmp(c.probes[k].id,c.probes[l].id))return false;
  i=0;uint32_t mask=0;
  for(JsonObject a:j["relays"].as<JsonArray>()){
   auto &r=c.relays[i++];
@@ -78,11 +82,17 @@ bool decode(Config &c,JsonObject j){
   if(r.mode){
    if(mask&(1u<<r.pin))return false;
    mask|=1u<<r.pin;
-   if(r.mode>=3&&!r.id[0])return false;
+   if(r.mode>=3){
+    bool linked=false;
+    for(auto &p:c.probes)if(p.id[0]&&!strcmp(p.id,r.id))linked=true;
+    if(!linked)return false;
+   }
+   for(int k=0;k<i-1;k++)if(c.relays[k].mode&&r.topic[0]&&!strcmp(c.relays[k].topic,r.topic))return false;
   }
  }
  c.port=j["port"];
  if(i!=4||!field(c.host,j["host"])||!field(c.user,j["user"])||c.port<1||c.port>65535)return false;
+ if(strcmp(c.host,cfg.host)||c.port!=cfg.port)c.password[0]=0;
  if(j["password"].as<String>().length()||j["clear"]==true)if(!field(c.password,j["password"]))return false;
  return true;
 }

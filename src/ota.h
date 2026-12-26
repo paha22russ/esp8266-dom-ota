@@ -48,7 +48,7 @@ const char* fetchImage(){
  tls.setInsecure();
  HTTPClient http;
  http.useHTTP10(true);http.setTimeout(12000);
- http.begin(tls,"https://raw.githubusercontent.com/paha22russ/esp8266-dom-ota/main/update.bin");
+ http.begin(tls,String("https://raw.githubusercontent.com/paha22russ/esp8266-dom-ota/main/update.bin?from=")+VERSION);
  int code=http.GET(),len=http.getSize()-260;
  Serial.printf("HTTP %d bytes %d\n",code,len);
  if(code!=200||len<8192||len>1044464||len%4)return "Ошибка HTTP или размера";

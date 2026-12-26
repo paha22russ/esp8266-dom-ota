@@ -21,7 +21,19 @@ void setup(){
  web.onNotFound(api);web.begin();logEvent(ESP.getResetReason());
 }
 void loop(){
- network();guard();measure();web.handleClient();broker();
+ network();
+ static bool connected=false;
+ if(connected!=WiFi.isConnected()){
+  connected=WiFi.isConnected();logEvent(connected?"Wi-Fi подключён":"Потеря Wi-Fi");
+ }
+ if(trial){
+  guard();
+  if(!trial){
+   logEvent("Версия подтверждена");
+   for(int i=0;i<4;i++)if(cfg.relays[i].mode==1&&cfg.relays[i].onBoot)drive(i,true);
+  }
+ }
+ measure();web.handleClient();broker();
  static uint32_t status=0;
  if(millis()-status>=5000){
   status=millis();

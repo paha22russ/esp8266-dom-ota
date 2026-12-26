@@ -5,6 +5,9 @@ static int copyImage(uint32_t src,uint32_t len){
  if(len<8192 || len>0x100000)return 1;
  // Keep the first sector (loader) immutable.
  for(unsigned i=4096;i<len;i+=4096){
+  #ifdef __XTENSA__
+  *(volatile uint32_t*)0x60000914=0x73;
+  #endif
   if(SPIRead(src+i,a,4096)||SPIRead(i,b,4096))return 1;
   if(!memcmp(a,b,4096))continue;
   if(SPIEraseSector(i/4096)||SPIWrite(i,a,4096)||SPIRead(i,b,4096)||memcmp(a,b,4096))return 1;
@@ -29,11 +32,12 @@ static int run(void){
  return 0;
 }
 int main(void){
- ets_wdt_disable();
+
  int error=run();
- ets_wdt_enable();
+
  if(!error){print_version(0);load_app_from_flash_raw(0);}
  SWRST;
  while(1){}
 }
+
 

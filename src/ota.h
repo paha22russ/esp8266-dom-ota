@@ -53,7 +53,7 @@ const char* fetchImage(){
  Serial.printf("HTTP %d bytes %d\n",code,len);
  if(code!=200||len<8192||len>1044464||len%4)return "Ошибка HTTP или размера";
  auto &s=http.getStream();s.setTimeout(12000);
- uint8_t sig[256];uint32_t buf[128];
+ uint8_t sig[256];static uint32_t buf[128];
  if(s.readBytes((char*)&remote,4)!=4)return "Нет версии";
  if(remote<=VERSION)return "Актуальная версия";
  if(rec.magic==TAG && !rec.done && remote<=rec.newVersion)return "Версия заблокирована после отката";
@@ -63,7 +63,7 @@ const char* fetchImage(){
  for(int i=0;i<len;i+=512){
   int k=min(512,len-i);
   if(millis()-start>180000||s.readBytes((char*)buf,k)!=size_t(k))return "Обрыв загрузки";
-  if(i<4096){uint32_t orig[128];if(!readAt(i,orig,512)||memcmp(orig,buf,512))return "Другой загрузчик";}
+  if(i<4096){uint32_t orig[32];for(int j=0;j<512;j+=128)if(!readAt(i+j,orig,128)||memcmp(orig,(char*)buf+j,128))return "Другой загрузчик";}
   if(i==4096 && ((buf[0]&255)!=233 || buf[4]!=uint32_t(len)))return "Неверный образ";
   h.add(buf,k);measure();
   if(!(i%4096)&&!ESP.flashEraseSector((STAGE+i)/4096))return "Ошибка стирания";
@@ -84,4 +84,5 @@ void updateOTA(){
  if(!putAt(META+4,((char*)&r)+4,sizeof(r)-4)||!putAt(META,&r,4)){otaMsg="Ошибка журнала";return;}
  Serial.println("Signed OTA OK");restartNow();
 }
+
 

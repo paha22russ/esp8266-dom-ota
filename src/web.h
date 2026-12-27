@@ -75,7 +75,7 @@ void api(){
   if(rec.magic==TAG){if(rec.done)doc["backup"]=rec.oldVersion;else doc["blocked"]=rec.newVersion;}
   doc["ip"]=ap?WiFi.softAPIP().toString():WiFi.localIP().toString();doc["ssid"]=ap?"ESP-Setup":WiFi.SSID();
   doc["rssi"]=WiFi.RSSI();doc["mqtt"]=mq.connected();doc["heap"]=ESP.getFreeHeap();doc["up"]=millis()/1000;
-  doc["reset"]=ESP.getResetReason();
+  doc["networkReports"]=reports;doc["chip"]=String(ESP.getChipId(),HEX);doc["reset"]=ESP.getResetReason();
   doc["weak"]=strlen(cfg.admin)<10;
   int32_t left=mqNext?int32_t(mqNext-millis()):0;
   bool online=mq.connected();
@@ -85,7 +85,7 @@ void api(){
   doc["mqStatus"]=!cfg.host[0]?"Не настроен":trial?"Проверка версии":!WiFi.isConnected()?"Нет Wi-Fi":online?mqStatus.c_str():mqFailures?mqStatus.c_str():time(nullptr)<1735689600&&useTLS()?"Синхронизация часов":"Подключение…";doc["tls"]=useTLS();
   auto a=doc.createNestedArray("found");for(int i=0;i<countFound;i++)a.add(found[i]);
   a=doc.createNestedArray("state");for(bool b:state)a.add(b);
-  a=doc.createNestedArray("temp");for(float v:temp)a.add(v);
+  a=doc.createNestedArray("temp");for(float v:temp)a.add(isfinite(v)?roundf(v*10)/10:NAN);
   a=doc.createNestedArray("log");for(int i=0;i<6;i++)a.add(journal[(ji+i)%6]);
  }
  if(doc.overflowed()){reply(500,"RAM");return;}

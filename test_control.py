@@ -30,7 +30,7 @@ void rollback(){rolled=true;}
 Record rec;
 bool putAt(int,const void*,int){return true;}
 struct Log {void println(const char*){}} Serial;
-''' + cfg + src[src.index("bool state"):src.index("void scanBus")] + src[src.index("void drive"):src.index("void initIO")] + src[src.index("void regulate"):src.index("void measure")] + src[src.index("bool command"):src.index("void receive")] + src[src.index("bool ap="):] + ota[ota.index("void guard"):ota.index("bool saveOld")] + '''
+''' + cfg + src[src.index("bool state"):src.index("void scanBus")] + src[src.index("void drive"):src.index("void initIO")] + src[src.index("void regulate"):src.index("bool pending")] + src[src.index("bool command"):src.index("void receive")] + src[src.index("bool ap="):] + ota[ota.index("void guard"):ota.index("bool saveOld")] + '''
 int main(){
  auto &r=cfg.relays[0];
  r.pin=5;r.mode=3;r.target=22;r.gap=2;r.invert=true;
@@ -64,3 +64,4 @@ with tempfile.TemporaryDirectory() as tmp:
     compiler=sys.argv[1:] or ['g++']
     subprocess.run([*compiler,'-I.',source,'-o',target],check=True)
     subprocess.run([target],check=True)
+

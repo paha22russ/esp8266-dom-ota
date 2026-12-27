@@ -10,7 +10,28 @@
 #include "control.h"
 #include "page.h"
 #include "web.h"
+#include <Ticker.h>
+Ticker indicator;
+volatile uint8_t signalMode=0;
+void tickLed(){
+ static uint8_t phase=0,previous=255;
+ uint8_t m=signalMode;
+ if(m!=previous){phase=0;previous=m;}
+ bool lit=m==0?(phase%2==0):(phase==0||(m==1&&phase==3));
+ digitalWrite(2,lit?LOW:HIGH);
+ phase=(phase+1)%50;
+}
+void updateSignal(){
+ if(!WiFi.isConnected()){signalMode=0;return;}
+ bool ok=!trial&&(!cfg.host[0]||(mq.connected()&&networkSent)),any=false;
+ for(int i=0;i<8;i++)if(cfg.probes[i].id[0]){
+  any=true;
+  if(!isfinite(temp[i])||millis()-last[i]>=uint32_t(cfg.probes[i].period*1000+4000)||(cfg.host[0]&&pending[i]))ok=false;
+ }
+ signalMode=ok&&any?2:1;
+}
 void setup(){
+ pinMode(2,OUTPUT);digitalWrite(2,HIGH);indicator.attach_ms(100,tickLed);
  Serial.begin(115200);
  readAt(META,&rec,sizeof(rec));
  trial=rec.magic==TAG&&rec.done&&rec.confirmed;
@@ -36,7 +57,7 @@ void loop(){
    for(int i=0;i<4;i++)if(cfg.relays[i].mode==1&&cfg.relays[i].onBoot)drive(i,true);
   }
  }
- measure();web.handleClient();broker();
+ measure();web.handleClient();broker();updateSignal();
  static uint32_t status=0;
  if(millis()-status>=5000){
   status=millis();

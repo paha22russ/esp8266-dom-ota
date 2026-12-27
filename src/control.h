@@ -59,6 +59,10 @@ void regulate(){
   if(on!=state[i])drive(i,on);
  }
 }
+bool pending[8],networkSent;
+IPAddress reportedIp;
+String reportedSsid;
+uint32_t reports;
 void measure(){
  bool due=false;
  for(int i=0;i<8;i++){
@@ -70,7 +74,7 @@ void measure(){
   for(int j=0;j<8;j++){char part[]={p.id[j*2],p.id[j*2+1],0};a[j]=strtoul(part,nullptr,16);}
   float x=ds.getTempC(a);
   temp[i]=(x < -55||x>125)?NAN:x+p.offset;last[i]=millis();
-  if(p.topic[0]&&mq.connected())mq.publish(p.topic,isnan(temp[i])?"offline":String(temp[i],2).c_str(),true);
+  pending[i]=p.topic[0];
  }
  if(converting&&millis()-started>=800)converting=false;
  else if(!converting&&due){ds.requestTemperatures();started=millis();converting=true;}
@@ -118,6 +122,8 @@ void broker(){
    return;
   }
   mqFailures=0;mqNext=0;mqSince=millis();mqConnects++;
+  networkSent=false;
+  for(int i=0;i<8;i++)if(last[i]&&cfg.probes[i].topic[0])pending[i]=true;
   logEvent("MQTT подключён");
   mqStatus=useTLS()?"Подключено · TLS":"Подключено · TCP";
   for(int i=0;i<4;i++){
@@ -128,7 +134,23 @@ void broker(){
    }
   }
  }
- mq.loop();
+ if(!mq.loop())return;
+ static uint32_t nextReport=0;
+ if(!networkSent||int32_t(millis()-nextReport)>=0){
+  IPAddress ip=WiFi.localIP();
+  String ssid=WiFi.SSID();
+  if(!networkSent||ip!=reportedIp||ssid!=reportedSsid){
+   char base[24];snprintf(base,sizeof(base),"esp/%06x/",ESP.getChipId());
+   networkSent=mq.publish((String(base)+"ip").c_str(),ip.toString().c_str(),true)
+            && mq.publish((String(base)+"ssid").c_str(),ssid.c_str(),true);
+   if(networkSent){reportedIp=ip;reportedSsid=ssid;reports++;}
+  }
+  nextReport=millis()+5000;
+ }
+ for(int i=0;i<8;i++)if(pending[i]){
+  bool valid=isfinite(temp[i])&&millis()-last[i]<uint32_t(cfg.probes[i].period*1000+4000);
+  if(mq.publish(cfg.probes[i].topic,valid?String(temp[i],1).c_str():"offline",true))pending[i]=false;
+ }
  for(int i=0;i<4;i++)if(dirty[i]&&cfg.relays[i].topic[0]&&mq.publish((String(cfg.relays[i].topic)+"/state").c_str(),state[i]?"ON":"OFF",true))dirty[i]=false;
 }
 bool ap=false;

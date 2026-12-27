@@ -150,17 +150,20 @@ void broker(){
  }
  if(!mq.loop())return;
  if(!announced)announced=mq.publish(availabilityTopic(),"online",true);
- static uint32_t nextReport=0;
- if(!networkSent||int32_t(millis()-nextReport)>=0){
+ static uint32_t nextReport=0,nextIp=0;
+ uint32_t now=millis();
+ if(int32_t(now-nextReport)>=0||int32_t(now-nextIp)>=0){
   IPAddress ip=WiFi.localIP();
   String ssid=WiFi.SSID();
-  if(!networkSent||ip!=reportedIp||ssid!=reportedSsid){
+  bool changed=!networkSent||ip!=reportedIp||ssid!=reportedSsid;
+  if(changed||int32_t(now-nextIp)>=0){
    char base[24];snprintf(base,sizeof(base),"esp/%06x/",ESP.getChipId());
    networkSent=mq.publish((String(base)+"ip").c_str(),ip.toString().c_str(),true)
-            && mq.publish((String(base)+"ssid").c_str(),ssid.c_str(),true);
+            && (!changed||mq.publish((String(base)+"ssid").c_str(),ssid.c_str(),true));
    if(networkSent){reportedIp=ip;reportedSsid=ssid;reports++;}
+   nextIp=now+(networkSent?10000:1000);
   }
-  nextReport=millis()+5000;
+  nextReport=now+1000;
  }
  for(int i=0;i<8;i++)if(pending[i]){
   bool valid=isfinite(temp[i])&&millis()-last[i]<uint32_t(cfg.probes[i].period*1000+4000);

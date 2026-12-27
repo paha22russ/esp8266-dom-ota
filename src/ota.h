@@ -16,7 +16,8 @@ bool putAt(uint32_t addr,const void *p,size_t n){
  }
  return true;
 }
-void restartNow(){delay(150);ESP.restart();while(true)delay(10);}
+void mqttShutdown();
+void restartNow(){mqttShutdown();delay(150);ESP.restart();while(true)delay(10);}
 void rollback(){
  uint32_t z=0;
  if(rec.magic==TAG && rec.done && putAt(META+offsetof(Record,restore),&z,4))restartNow();

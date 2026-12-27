@@ -90,9 +90,23 @@ void receive(char *topic,uint8_t *b,unsigned n){
  if(value!="ON"&&value!="OFF"&&value!="1"&&value!="0")return;
  for(int i=0;i<4;i++)if(cfg.relays[i].topic[0]&&String(cfg.relays[i].topic)+"/set"==topic)command(i,value=="ON"||value=="1");
 }
+const char* availabilityTopic(){
+ static char topic[24];
+ if(!topic[0])snprintf(topic,sizeof(topic),"esp/%06x/status",ESP.getChipId());
+ return topic;
+}
+bool announced=false;
+void mqttShutdown(){
+ if(mq.connected()){
+  if(mq.publish(availabilityTopic(),"offline",true))mq.disconnect();
+  else if(encrypted)encrypted->stop();
+  else tcp.stop();
+ }
+ announced=false;
+}
 void pauseTLS(){
  if(!encrypted)return;
- mq.disconnect();encrypted->stop();mq.setClient(tcp);
+ mqttShutdown();encrypted->stop();mq.setClient(tcp);
  encrypted.reset();roots.reset();mqNext=millis()+2000;
 }
 void broker(){
@@ -112,7 +126,7 @@ void broker(){
   IPAddress ip;
   if(!WiFi.hostByName(cfg.host,ip,3000)){retryMQ("MQTT: ошибка DNS");return;}
   String id="esp-"+String(ESP.getChipId(),HEX);
-  if(!mq.connect(id.c_str(),cfg.user[0]?cfg.user:nullptr,cfg.password)){
+  if(!mq.connect(id.c_str(),cfg.user[0]?cfg.user:nullptr,cfg.password,availabilityTopic(),1,true,"offline")){
    int err=mq.state(),ssl=encrypted?encrypted->getLastSSLError():0;
    if(encrypted)encrypted->stop();
    if(ssl)retryMQ("MQTT: ошибка TLS "+String(ssl));
@@ -122,7 +136,7 @@ void broker(){
    return;
   }
   mqFailures=0;mqNext=0;mqSince=millis();mqConnects++;
-  networkSent=false;
+  networkSent=false;announced=false;
   for(int i=0;i<8;i++)if(last[i]&&cfg.probes[i].topic[0])pending[i]=true;
   logEvent("MQTT подключён");
   mqStatus=useTLS()?"Подключено · TLS":"Подключено · TCP";
@@ -135,6 +149,7 @@ void broker(){
   }
  }
  if(!mq.loop())return;
+ if(!announced)announced=mq.publish(availabilityTopic(),"online",true);
  static uint32_t nextReport=0;
  if(!networkSent||int32_t(millis()-nextReport)>=0){
   IPAddress ip=WiFi.localIP();
